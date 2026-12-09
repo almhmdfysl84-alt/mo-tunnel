@@ -2,8 +2,8 @@ const http = require('node:http');
 const { URL } = require('node:url');
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online', 's.3sk.media']);
-const TARGET = 'https://al3sk.online';
+const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online', 's.3sk.media', 'u.3seq.com', 'u.3seq.cam']);
+const TARGET = 'https://u.3seq.com/sep/';
 const PREFIX = '/tunnel';
 
 function safeTarget(raw) {
@@ -67,15 +67,16 @@ const server = http.createServer(async (req,res) => {
   }
   const incoming = req.url.slice(PREFIX.length);
   let target;
-  if (incoming.startsWith('/_host/')) {
+  if (incoming === '/') target = safeTarget('https://u.3seq.com/sep/');
+  if (!target && incoming.startsWith('/_host/')) {
     const rest = incoming.slice('/_host/'.length);
     const slash = rest.indexOf('/');
     if (slash < 1) { res.writeHead(400); return res.end('Bad host route'); }
     const host = rest.slice(0,slash);
     if (!ALLOWED.has(host)) { res.writeHead(403); return res.end('Host not allowed'); }
     target = safeTarget('https://' + host + rest.slice(slash));
-  } else {
-    target = safeTarget(new URL(incoming, TARGET).href);
+  } else if (!target) {
+    target = safeTarget(new URL(incoming, 'https://u.3seq.com/').href);
   }
   if (!target) { res.writeHead(403); return res.end('Target not allowed'); }
   try {

@@ -26,7 +26,7 @@ function rewriteUrl(raw, base) {
 }
 function rewriteHtml(html, base) {
   return html
-    .replace(/\\b(href|src|action|poster|data-src|data-url|data-original|srcset)=(["'])(.*?)\\2/gi, (m,a,q,v) => {
+    .replace(/\\b(href|src|action|poster|data-src|data-url|data-original|data-img|srcset)=(["'])(.*?)\\2/gi, (m,a,q,v) => {
       if (a.toLowerCase() === 'srcset') {
         const rewritten = v.split(',').map(part => {
           const bits = part.trim().split(/\\s+/);

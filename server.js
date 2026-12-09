@@ -41,7 +41,7 @@ const server = http.createServer(async (req,res) => {
     res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
     return res.end(JSON.stringify({ok:true,service:'MO Tunnel',mode:'restricted-source-proxy'}));
   }
-  if (req.url === '/' || req.url === '/tunnel' || req.url === '/tunnel/') {
+  if (req.url === '/' || req.url === '/tunnel') {
     res.writeHead(302,{location:PREFIX+'/'});
     return res.end();
   }

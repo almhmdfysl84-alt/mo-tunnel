@@ -1,0 +1,9 @@
+{
+  "name": "mo-tunnel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Restricted reverse proxy for MO ESHQ source",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" }
+}

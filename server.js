@@ -2,7 +2,7 @@ const http = require('node:http');
 const { URL } = require('node:url');
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online']);
+const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online', 's.3sk.media']);
 const TARGET = 'https://al3sk.online';
 const PREFIX = '/tunnel';
 
@@ -12,34 +12,51 @@ function safeTarget(raw) {
   if (u.protocol !== 'https:' || !ALLOWED.has(u.hostname) || u.username || u.password) return null;
   return u;
 }
+function proxyPath(u) {
+  if (u.hostname === 'al3sk.online' || u.hostname === 'www.al3sk.online')
+    return PREFIX + u.pathname + u.search + u.hash;
+  return PREFIX + '/_host/' + u.hostname + u.pathname + u.search + u.hash;
+}
 function rewriteUrl(raw, base) {
   if (!raw || /^(data:|blob:|javascript:|mailto:|tel:|#)/i.test(raw.trim())) return raw;
-  const u = safeTarget(new URL(raw, base).href);
-  return u ? PREFIX + u.pathname + u.search + u.hash : raw;
+  const value = raw.trim();
+  if (value.startsWith(PREFIX + '/') || value === PREFIX) return raw;
+  const u = safeTarget(new URL(value, base).href);
+  return u ? proxyPath(u) : raw;
 }
 function rewriteHtml(html, base) {
   return html
-    .replace(/\b(href|src|action|poster|data-src|data-url)=(["'])(.*?)\2/gi, (m,a,q,v) => a+'='+q+rewriteUrl(v,base)+q)
-    .replace(/url\((['"]?)(.*?)\1\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
-    .replace(/<base\b[^>]*>/gi, '')
-    .replace(/<head(\s[^>]*)?>/i, m => m+'<base href="'+PREFIX+'/">');
+    .replace(/\\b(href|src|action|poster|data-src|data-url|data-original|srcset)=(["'])(.*?)\\2/gi, (m,a,q,v) => {
+      if (a.toLowerCase() === 'srcset') {
+        const rewritten = v.split(',').map(part => {
+          const bits = part.trim().split(/\\s+/);
+          bits[0] = rewriteUrl(bits[0], base);
+          return bits.join(' ');
+        }).join(', ');
+        return a+'='+q+rewritten+q;
+      }
+      return a+'='+q+rewriteUrl(v,base)+q;
+    })
+    .replace(/url\\((['"]?)(.*?)\\1\\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
+    .replace(/<base\\b[^>]*>/gi, '')
+    .replace(/<head(\\s[^>]*)?>/i, m => m+'<base href="'+PREFIX+'/">');
 }
 function rewriteCss(css, base) {
-  return css.replace(/url\((['"]?)(.*?)\1\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
-    .replace(/@import\s+(["'])(.*?)\1/gi, (m,q,v) => '@import '+q+rewriteUrl(v,base)+q);
+  return css.replace(/url\\((['"]?)(.*?)\\1\\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
+    .replace(/@import\\s+(["'])(.*?)\\1/gi, (m,q,v) => '@import '+q+rewriteUrl(v,base)+q);
 }
 function rewritePlaylist(text, base) {
-  return text.split(/\r?\n/).map(line => {
+  return text.split(/\\r?\\n/).map(line => {
     const t=line.trim();
     if (!t) return line;
     if (t.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (m,v) => 'URI="'+rewriteUrl(v,base)+'"');
     return rewriteUrl(t,base);
-  }).join('\n');
+  }).join('\\n');
 }
 const server = http.createServer(async (req,res) => {
   if (req.url === '/health') {
     res.writeHead(200, {'content-type':'application/json','cache-control':'no-store'});
-    return res.end(JSON.stringify({ok:true,service:'MO Tunnel',mode:'restricted-source-proxy'}));
+    return res.end(JSON.stringify({ok:true,service:'MO Tunnel',mode:'restricted-source-proxy',allowed:[...ALLOWED]}));
   }
   if (req.url === '/' || req.url === '/tunnel') {
     res.writeHead(302,{location:PREFIX+'/'});
@@ -49,7 +66,17 @@ const server = http.createServer(async (req,res) => {
     res.writeHead(404); return res.end('Not found');
   }
   const incoming = req.url.slice(PREFIX.length);
-  const target = safeTarget(new URL(incoming, TARGET).href);
+  let target;
+  if (incoming.startsWith('/_host/')) {
+    const rest = incoming.slice('/_host/'.length);
+    const slash = rest.indexOf('/');
+    if (slash < 1) { res.writeHead(400); return res.end('Bad host route'); }
+    const host = rest.slice(0,slash);
+    if (!ALLOWED.has(host)) { res.writeHead(403); return res.end('Host not allowed'); }
+    target = safeTarget('https://' + host + rest.slice(slash));
+  } else {
+    target = safeTarget(new URL(incoming, TARGET).href);
+  }
   if (!target) { res.writeHead(403); return res.end('Target not allowed'); }
   try {
     const headers = {};
@@ -57,7 +84,7 @@ const server = http.createServer(async (req,res) => {
       if (req.headers[k]) headers[k]=req.headers[k];
     }
     headers['user-agent'] = req.headers['user-agent'] || 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
-    if (req.headers.cookie) headers.cookie=req.headers.cookie;
+    if (req.headers.cookie && target.hostname !== 's.3sk.media') headers.cookie=req.headers.cookie;
     const upstream = await fetch(target, {
       method:req.method, headers,
       body:['GET','HEAD'].includes(req.method) ? undefined : req,
@@ -69,21 +96,26 @@ const server = http.createServer(async (req,res) => {
       const v=upstream.headers.get(k); if(v) outHeaders[k]=v;
     }
     const setCookie=upstream.headers.getSetCookie?.() || [];
-    if(setCookie.length) outHeaders['set-cookie']=setCookie.map(c=>c.replace(/;\s*Domain=[^;]+/ig,'').replace(/;\s*SameSite=None/ig,'; SameSite=Lax'));
+    if(setCookie.length && target.hostname !== 's.3sk.media')
+      outHeaders['set-cookie']=setCookie.map(c=>c.replace(/;\\s*Domain=[^;]+/ig,'').replace(/;\\s*SameSite=None/ig,'; SameSite=Lax'));
     const location=upstream.headers.get('location');
     if(location) {
       const next=safeTarget(new URL(location,target).href);
-      if(next) outHeaders.location=PREFIX+next.pathname+next.search+next.hash;
+      if(next) outHeaders.location=proxyPath(next);
     }
     const type=upstream.headers.get('content-type') || '';
     res.writeHead(upstream.status,outHeaders);
     if(req.method==='HEAD' || [204,304].includes(upstream.status)) return res.end();
-    if(type.includes('text/html') || type.includes('javascript') || type.includes('text/css') || type.includes('mpegurl')) {
+    if(type.includes('text/html')) {
+      res.end(rewriteHtml(await upstream.text(),target));
+    } else if(type.includes('text/css')) {
+      res.end(rewriteCss(await upstream.text(),target));
+    } else if(type.includes('mpegurl')) {
+      res.end(rewritePlaylist(await upstream.text(),target));
+    } else if(type.includes('javascript')) {
       let body=await upstream.text();
-      if(type.includes('text/html')) body=rewriteHtml(body,target);
-      else if(type.includes('text/css')) body=rewriteCss(body,target);
-      else if(type.includes('mpegurl')) body=rewritePlaylist(body,target);
-      else body=body.replace(/(["'])https:\/\/(?:www\.)?al3sk\.online([^"']*)\1/g,(m,q,p)=>q+PREFIX+p+q);
+      body=body.replace(/([\"'])https:\/\/(?:www\.)?al3sk\.online([^\"']*)\1/g,(m,q,p)=>q+PREFIX+p+q);
+      body=body.replace(/([\"'])https:\/\/s\.3sk\.media([^\"']*)\1/g,(m,q,p)=>q+PREFIX+'/_host/s.3sk.media'+p+q);
       res.end(body);
     } else {
       if(!upstream.body) return res.end();
@@ -91,7 +123,7 @@ const server = http.createServer(async (req,res) => {
       Readable.fromWeb(upstream.body).pipe(res);
     }
   } catch(e) {
-    console.error('proxy error',e.message);
+    console.error('proxy error',target.href,e.message);
     if(!res.headersSent) res.writeHead(502,{'content-type':'text/plain; charset=utf-8'});
     res.end('MO Tunnel upstream error: '+e.message);
   }

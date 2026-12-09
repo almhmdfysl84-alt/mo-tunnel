@@ -2,7 +2,7 @@ const http = require('node:http');
 const { URL } = require('node:url');
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online', 's.3sk.media', 'u.3seq.com', 'u.3seq.cam']);
+const ALLOWED = new Set(['al3sk.online', 'www.al3sk.online', 's.3sk.media', 'u.3seq.com', 'u.3seq.cam', 'wwv.3seq.com']);
 const TARGET = 'https://u.3seq.com/sep/';
 const PREFIX = '/tunnel';
 
@@ -25,11 +25,12 @@ function rewriteUrl(raw, base) {
   return u ? proxyPath(u) : raw;
 }
 function rewriteHtml(html, base) {
+  const baseHref = proxyPath(new URL('.', base));
   return html
-    .replace(/\\b(href|src|action|poster|data-src|data-url|data-original|data-img|srcset)=(["'])(.*?)\\2/gi, (m,a,q,v) => {
+    .replace(/\b(href|src|action|poster|data-src|data-url|data-original|data-img|srcset)=(['"])(.*?)\2/gi, (m,a,q,v) => {
       if (a.toLowerCase() === 'srcset') {
         const rewritten = v.split(',').map(part => {
-          const bits = part.trim().split(/\\s+/);
+          const bits = part.trim().split(/\s+/);
           bits[0] = rewriteUrl(bits[0], base);
           return bits.join(' ');
         }).join(', ');
@@ -37,21 +38,21 @@ function rewriteHtml(html, base) {
       }
       return a+'='+q+rewriteUrl(v,base)+q;
     })
-    .replace(/url\\((['"]?)(.*?)\\1\\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
-    .replace(/<base\\b[^>]*>/gi, '')
-    .replace(/<head(\\s[^>]*)?>/i, m => m+'<base href="'+PREFIX+'/">');
+    .replace(/url\((['"]?)(.*?)\1\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<head(\s[^>]*)?>/i, m => m+'<base href="'+baseHref+'">');
 }
 function rewriteCss(css, base) {
-  return css.replace(/url\\((['"]?)(.*?)\\1\\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
-    .replace(/@import\\s+(["'])(.*?)\\1/gi, (m,q,v) => '@import '+q+rewriteUrl(v,base)+q);
+  return css.replace(/url\((['"]?)(.*?)\1\)/gi, (m,q,v) => 'url('+q+rewriteUrl(v,base)+q+')')
+    .replace(/@import\s+(['"])(.*?)\1/gi, (m,q,v) => '@import '+q+rewriteUrl(v,base)+q);
 }
 function rewritePlaylist(text, base) {
-  return text.split(/\\r?\\n/).map(line => {
+  return text.split(/\r?\n/).map(line => {
     const t=line.trim();
     if (!t) return line;
     if (t.startsWith('#')) return line.replace(/URI="([^"]+)"/g, (m,v) => 'URI="'+rewriteUrl(v,base)+'"');
     return rewriteUrl(t,base);
-  }).join('\\n');
+  }).join('\n');
 }
 const server = http.createServer(async (req,res) => {
   if (req.url === '/health') {
@@ -98,7 +99,7 @@ const server = http.createServer(async (req,res) => {
     }
     const setCookie=upstream.headers.getSetCookie?.() || [];
     if(setCookie.length && target.hostname !== 's.3sk.media')
-      outHeaders['set-cookie']=setCookie.map(c=>c.replace(/;\\s*Domain=[^;]+/ig,'').replace(/;\\s*SameSite=None/ig,'; SameSite=Lax'));
+      outHeaders['set-cookie']=setCookie.map(c=>c.replace(/;\s*Domain=[^;]+/ig,'').replace(/;\s*SameSite=None/ig,'; SameSite=Lax'));
     const location=upstream.headers.get('location');
     if(location) {
       const next=safeTarget(new URL(location,target).href);
